@@ -23,52 +23,55 @@
 	 // The implementation is loosely based on code for 
 	 // "Differentiable Point-Based Radiance Fields for 
 	 // Efficient View Synthesis" by Zhang et al. (2022)
-	 glm::vec3 pos = means[idx];
-	 glm::vec3 dir = pos - campos;
-	 dir = dir / glm::length(dir);
- 
-	 glm::vec3* sh = ((glm::vec3*)shs) + idx * max_coeffs;
-	 glm::vec3 result = SH_C0 * sh[0];
+	// Avoid GLM arithmetic that calls host-only standard-library functors
+	// with some CUDA/GLM combinations. The SH basis and layout are unchanged.
+	const float dx = means[idx].x - campos.x;
+	const float dy = means[idx].y - campos.y;
+	const float dz = means[idx].z - campos.z;
+	const float length = sqrtf(dx * dx + dy * dy + dz * dz);
+	const float x = dx / length, y = dy / length, z = dz / length;
+	const float xx = x * x, yy = y * y, zz = z * z;
+	const float xy = x * y, yz = y * z, xz = x * z;
+	const float* sh = shs + 3 * idx * max_coeffs;
+	float color[3];
+	for (int channel = 0; channel < 3; ++channel)
+	{
+		float result = SH_C0 * sh[channel];
  
 	 if (deg > 0)
 	 {
-		 float x = dir.x;
-		 float y = dir.y;
-		 float z = dir.z;
-		 result = result - SH_C1 * y * sh[1] + SH_C1 * z * sh[2] - SH_C1 * x * sh[3];
+		result = result - SH_C1 * y * sh[3 + channel]
+			+ SH_C1 * z * sh[6 + channel] - SH_C1 * x * sh[9 + channel];
  
 		 if (deg > 1)
 		 {
-			 float xx = x * x, yy = y * y, zz = z * z;
-			 float xy = x * y, yz = y * z, xz = x * z;
 			 result = result +
-				 SH_C2[0] * xy * sh[4] +
-				 SH_C2[1] * yz * sh[5] +
-				 SH_C2[2] * (2.0f * zz - xx - yy) * sh[6] +
-				 SH_C2[3] * xz * sh[7] +
-				 SH_C2[4] * (xx - yy) * sh[8];
+				SH_C2[0] * xy * sh[12 + channel] +
+				SH_C2[1] * yz * sh[15 + channel] +
+				SH_C2[2] * (2.0f * zz - xx - yy) * sh[18 + channel] +
+				SH_C2[3] * xz * sh[21 + channel] +
+				SH_C2[4] * (xx - yy) * sh[24 + channel];
  
 			 if (deg > 2)
 			 {
 				 result = result +
-					 SH_C3[0] * y * (3.0f * xx - yy) * sh[9] +
-					 SH_C3[1] * xy * z * sh[10] +
-					 SH_C3[2] * y * (4.0f * zz - xx - yy) * sh[11] +
-					 SH_C3[3] * z * (2.0f * zz - 3.0f * xx - 3.0f * yy) * sh[12] +
-					 SH_C3[4] * x * (4.0f * zz - xx - yy) * sh[13] +
-					 SH_C3[5] * z * (xx - yy) * sh[14] +
-					 SH_C3[6] * x * (xx - 3.0f * yy) * sh[15];
+					SH_C3[0] * y * (3.0f * xx - yy) * sh[27 + channel] +
+					SH_C3[1] * xy * z * sh[30 + channel] +
+					SH_C3[2] * y * (4.0f * zz - xx - yy) * sh[33 + channel] +
+					SH_C3[3] * z * (2.0f * zz - 3.0f * xx - 3.0f * yy) * sh[36 + channel] +
+					SH_C3[4] * x * (4.0f * zz - xx - yy) * sh[39 + channel] +
+					SH_C3[5] * z * (xx - yy) * sh[42 + channel] +
+					SH_C3[6] * x * (xx - 3.0f * yy) * sh[45 + channel];
 			 }
 		 }
 	 }
-	 result += 0.5f;
- 
-	 // RGB colors are clamped to positive values. If values are
-	 // clamped, we need to keep track of this for the backward pass.
-	 clamped[3 * idx + 0] = (result.x < 0);
-	 clamped[3 * idx + 1] = (result.y < 0);
-	 clamped[3 * idx + 2] = (result.z < 0);
-	 return glm::max(result, 0.0f);
+		result += 0.5f;
+		clamped[3 * idx + channel] = result < 0.0f;
+		color[channel] = result < 0.0f ? 0.0f : result;
+	}
+	glm::vec3 result;
+	result.x = color[0]; result.y = color[1]; result.z = color[2];
+	return result;
  }
  
  // Forward version of 2D covariance matrix computation
@@ -87,26 +90,39 @@
 	 t.x = min(limx, max(-limx, txtz)) * t.z;
 	 t.y = min(limy, max(-limy, tytz)) * t.z;
  
-	 glm::mat3 J = glm::mat3(
-		 focal_x / t.z, 0.0f, -(focal_x * t.x) / (t.z * t.z),
-		 0.0f, focal_y / t.z, -(focal_y * t.y) / (t.z * t.z),
-		 0, 0, 0);
- 
-	 glm::mat3 W = glm::mat3(
-		 viewmatrix[0], viewmatrix[4], viewmatrix[8],
-		 viewmatrix[1], viewmatrix[5], viewmatrix[9],
-		 viewmatrix[2], viewmatrix[6], viewmatrix[10]);
- 
-	 glm::mat3 T = W * J;
- 
-	 glm::mat3 Vrk = glm::mat3(
-		 cov3D[0], cov3D[1], cov3D[2],
-		 cov3D[1], cov3D[3], cov3D[4],
-		 cov3D[2], cov3D[4], cov3D[5]);
- 
-	 glm::mat3 cov = glm::transpose(T) * glm::transpose(Vrk) * T;
- 
-	 return { float(cov[0][0]), float(cov[0][1]), float(cov[1][1]) };
+	const float inv_z = 1.0f / t.z;
+	const float j00 = focal_x * inv_z;
+	const float j02 = -focal_x * (t.x * inv_z) * inv_z;
+	const float j11 = focal_y * inv_z;
+	const float j12 = -focal_y * (t.y * inv_z) * inv_z;
+
+	// The matrices in the original GLM expression are column-major. Compute
+	// only the first two columns of T = W * J, including perspective terms.
+	const float t00 = viewmatrix[0] * j00 + viewmatrix[2] * j02;
+	const float t10 = viewmatrix[4] * j00 + viewmatrix[6] * j02;
+	const float t20 = viewmatrix[8] * j00 + viewmatrix[10] * j02;
+	const float t01 = viewmatrix[1] * j11 + viewmatrix[2] * j12;
+	const float t11 = viewmatrix[5] * j11 + viewmatrix[6] * j12;
+	const float t21 = viewmatrix[9] * j11 + viewmatrix[10] * j12;
+
+	const float v00 = cov3D[0];
+	const float v01 = cov3D[1];
+	const float v02 = cov3D[2];
+	const float v11 = cov3D[3];
+	const float v12 = cov3D[4];
+	const float v22 = cov3D[5];
+
+	const float vt00 = v00 * t00 + v01 * t10 + v02 * t20;
+	const float vt01 = v00 * t01 + v01 * t11 + v02 * t21;
+	const float vt10 = v01 * t00 + v11 * t10 + v12 * t20;
+	const float vt11 = v01 * t01 + v11 * t11 + v12 * t21;
+	const float vt20 = v02 * t00 + v12 * t10 + v22 * t20;
+	const float vt21 = v02 * t01 + v12 * t11 + v22 * t21;
+
+	const float cov00 = t00 * vt00 + t10 * vt10 + t20 * vt20;
+	const float cov01 = t00 * vt01 + t10 * vt11 + t20 * vt21;
+	const float cov11 = t01 * vt01 + t11 * vt11 + t21 * vt21;
+	return {cov00, cov01, cov11};
  }
  
  // Forward method for converting scale and rotation properties of each
@@ -114,12 +130,6 @@
  // of quaternion normalization.
  __device__ void computeCov3D(const glm::vec3 scale, float mod, const glm::vec4 rot, float* cov3D)
  {
-	 // Create scaling matrix
-	 glm::mat3 S = glm::mat3(1.0f);
-	 S[0][0] = mod * scale.x;
-	 S[1][1] = mod * scale.y;
-	 S[2][2] = mod * scale.z;
- 
 	 // Normalize quaternion to get valid rotation
 	 glm::vec4 q = rot;// / glm::length(rot);
 	 float r = q.x;
@@ -127,25 +137,31 @@
 	 float y = q.z;
 	 float z = q.w;
  
-	 // Compute rotation matrix from quaternion
-	 glm::mat3 R = glm::mat3(
-		 1.f - 2.f * (y * y + z * z), 2.f * (x * y - r * z), 2.f * (x * z + r * y),
-		 2.f * (x * y + r * z), 1.f - 2.f * (x * x + z * z), 2.f * (y * z - r * x),
-		 2.f * (x * z - r * y), 2.f * (y * z + r * x), 1.f - 2.f * (x * x + y * y)
-	 );
- 
-	 glm::mat3 M = S * R;
- 
-	 // Compute 3D world covariance matrix Sigma
-	 glm::mat3 Sigma = glm::transpose(M) * M;
- 
-	 // Covariance is symmetric, only store upper right
-	 cov3D[0] = Sigma[0][0];
-	 cov3D[1] = Sigma[0][1];
-	 cov3D[2] = Sigma[0][2];
-	 cov3D[3] = Sigma[1][1];
-	 cov3D[4] = Sigma[1][2];
-	 cov3D[5] = Sigma[2][2];
+	// GLM's constructor takes columns, so keep this scalar expansion in the
+	// same orientation as the original R and evaluate Sigma = transpose(M) * M.
+	const float r00 = 1.f - 2.f * (y * y + z * z);
+	const float r01 = 2.f * (x * y + r * z);
+	const float r02 = 2.f * (x * z - r * y);
+	const float r10 = 2.f * (x * y - r * z);
+	const float r11 = 1.f - 2.f * (x * x + z * z);
+	const float r12 = 2.f * (y * z + r * x);
+	const float r20 = 2.f * (x * z + r * y);
+	const float r21 = 2.f * (y * z - r * x);
+	const float r22 = 1.f - 2.f * (x * x + y * y);
+
+	const float sx = mod * scale.x;
+	const float sy = mod * scale.y;
+	const float sz = mod * scale.z;
+	const float m00 = sx * r00, m01 = sx * r01, m02 = sx * r02;
+	const float m10 = sy * r10, m11 = sy * r11, m12 = sy * r12;
+	const float m20 = sz * r20, m21 = sz * r21, m22 = sz * r22;
+
+	cov3D[0] = m00 * m00 + m10 * m10 + m20 * m20;
+	cov3D[1] = m00 * m01 + m10 * m11 + m20 * m21;
+	cov3D[2] = m00 * m02 + m10 * m12 + m20 * m22;
+	cov3D[3] = m01 * m01 + m11 * m11 + m21 * m21;
+	cov3D[4] = m01 * m02 + m11 * m12 + m21 * m22;
+	cov3D[5] = m02 * m02 + m12 * m12 + m22 * m22;
  }
  
  // Perform initial steps for each Gaussian prior to rasterization.
