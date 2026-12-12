@@ -596,6 +596,11 @@ if(BUILD_WITH_CUDA)
            ${CMAKE_CURRENT_SOURCE_DIR}/gfx_batch/cuda_helpers
   )
   target_compile_features(gaussian_rasterizer_kernels PUBLIC cxx_std_17)
+  # GLM >= 1.0.2 calls constexpr host functors (std::plus, ...) in device code (#17)
+  target_compile_options(
+    gaussian_rasterizer_kernels
+    PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
+  )
   # Set CUDA architecture flags for 3DGS
   set_target_properties(gaussian_rasterizer_kernels PROPERTIES 
     CUDA_SEPARABLE_COMPILATION ON
