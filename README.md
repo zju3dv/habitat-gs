@@ -542,6 +542,9 @@ All training scripts accept the same options:
 --num-ckpts N            Number of checkpoints to save (default: 100)
 --pretrained-ckpt PATH   Fine-tune from an existing .pth checkpoint
                          (this sets ddppo.pretrained=True; critic is re-initialised)
+--nonfinite-guard        End an episode safely (reward 0) if the reward becomes NaN/inf
+                         (e.g. an infinite geodesic distance); events are logged to
+                         OUTPUT_DIR/nonfinite_guard. Off by default.
 ```
 
 Extra arguments are forwarded as Hydra overrides. Example with multi-GPU:
@@ -612,6 +615,8 @@ bash scripts_gs/eval_objectnav.sh --ckpt output/objectnav/checkpoints/ckpt.0.pth
 --ckpt PATH         Path to a .pth checkpoint file or a directory of checkpoints (required)
 --num-envs N        Number of parallel environments (default: 1)
 --video-dir DIR     Directory to save evaluation rollout videos (optional)
+--nonfinite-guard   Same NaN/inf guard as in training; events are logged next to the
+                    checkpoint (nonfinite_guard_eval/)
 ```
 
 Pass `--ckpt` a directory to evaluate all checkpoints in it sequentially.

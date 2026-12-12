@@ -28,6 +28,8 @@ from habitat_baselines.config.default_structured_configs import (
 register_hydra_plugin(HabitatBaselinesConfigPlugin)
 register_hydra_plugin(HabitatConfigPlugin)
 
+import nonfinite_guard  # noqa: F401,E402  (registers the --nonfinite-guard env)
+
 import hydra
 from omegaconf import DictConfig
 

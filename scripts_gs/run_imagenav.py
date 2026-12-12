@@ -28,6 +28,8 @@ from habitat_baselines.config.default_structured_configs import (
 register_hydra_plugin(HabitatBaselinesConfigPlugin)
 register_hydra_plugin(HabitatConfigPlugin)
 
+import nonfinite_guard  # noqa: F401,E402  (registers the --nonfinite-guard env)
+
 # top_down_map measurement requires overhead mesh data unavailable in GS scenes;
 # remove it via Hydra override so the imagenav task config works cleanly.
 if not any("top_down_map" in a for a in sys.argv):

@@ -18,6 +18,7 @@ TOTAL_STEPS="5e7"
 NUM_CHECKPOINTS=50
 PRETRAINED_CKPT=""
 EXTRA_ARGS=()
+NONFINITE_GUARD=0
 
 # ── Parse arguments ──────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -29,6 +30,7 @@ while [[ $# -gt 0 ]]; do
         --total-steps)     TOTAL_STEPS="$2";       shift 2;;
         --num-ckpts)       NUM_CHECKPOINTS="$2";   shift 2;;
         --pretrained-ckpt) PRETRAINED_CKPT="$2";   shift 2;;
+        --nonfinite-guard) NONFINITE_GUARD=1;      shift;;
         *)                 EXTRA_ARGS+=("$1");     shift;;
     esac
 done
@@ -48,6 +50,8 @@ if [[ -z "$OUTPUT_DIR" ]]; then
     echo "  --total-steps N          Total training steps (default: 5e7)"
     echo "  --num-ckpts N            Number of checkpoints to save (default: 50)"
     echo "  --pretrained-ckpt PATH   Fine-tune from an existing .pth checkpoint"
+    echo "  --nonfinite-guard        End an episode safely (reward 0) when the reward becomes"
+    echo "                           NaN/inf; events are logged to OUTPUT_DIR/nonfinite_guard"
     echo ""
     echo "Extra arguments are forwarded as Hydra overrides."
     exit 1
@@ -94,6 +98,7 @@ echo "  Num envs/GPU : $NUM_ENVS"
 echo "  Total steps  : $TOTAL_STEPS"
 echo "  Checkpoints  : $NUM_CHECKPOINTS"
 [[ -n "$PRETRAINED_CKPT" ]] && echo "  Pretrained   : $PRETRAINED_CKPT"
+[[ $NONFINITE_GUARD -eq 1 ]] && echo "  NaN/inf guard: on (log: $OUTPUT_DIR/nonfinite_guard)"
 echo "=========================================="
 echo ""
 
@@ -112,6 +117,12 @@ if [[ -n "$PRETRAINED_CKPT" ]]; then
         "habitat_baselines.rl.ddppo.pretrained=True"
         "habitat_baselines.rl.ddppo.pretrained_weights=$PRETRAINED_CKPT"
     )
+fi
+
+if [[ $NONFINITE_GUARD -eq 1 ]]; then
+    # see scripts_gs/nonfinite_guard.py
+    OVERRIDES+=("habitat.env_task=GymHabitatEnvNonFiniteGuard")
+    export HABITAT_GS_NONFINITE_LOG_DIR="$OUTPUT_DIR/nonfinite_guard"
 fi
 
 if [[ $NUM_GPUS -gt 1 ]]; then

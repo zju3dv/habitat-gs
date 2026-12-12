@@ -26,6 +26,7 @@ Options (all `train_*.sh` share them):
 --total-steps N          total training steps (PointNav default 5e8)
 --num-ckpts N            checkpoints to save (default 100)
 --pretrained-ckpt PATH   fine-tune from a .pth (sets ddppo.pretrained=True, re-inits critic)
+--nonfinite-guard        end an episode safely (reward 0) on a NaN/inf reward; log: <output>/nonfinite_guard (pointnav/imagenav/objectnav; also on eval_*.sh)
 ```
 Extra args are forwarded verbatim as Hydra overrides. The script aborts if `episodes/pointnav/train/content` is missing. Output: `output/pointnav/{checkpoints/, tb/, train.log}`.
 

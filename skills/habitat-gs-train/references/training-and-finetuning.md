@@ -14,6 +14,7 @@ habitat_baselines.total_num_steps=<--total-steps>
 habitat_baselines.num_checkpoints=<--num-ckpts>
 ```
 Anything else you append to the command is forwarded verbatim as a Hydra override. `eval_<task>.sh` adds `--config-name=ddppo_<task>_gs_eval`, `habitat_baselines.eval_ckpt_path_dir=<--ckpt>`, and (with `--video-dir`) `habitat_baselines.video_dir` + `eval.video_option=[disk]`.
+`--nonfinite-guard` (train and eval scripts of pointnav/imagenav/objectnav) adds `habitat.env_task=GymHabitatEnvNonFiniteGuard` (`scripts_gs/nonfinite_guard.py`): a non-finite reward (e.g. from an infinite geodesic distance) ends the episode with reward 0, metrics that turned non-finite are restored to their last finite value, `info.nonfinite_guard` reports the fraction of guarded episodes, and each event is written to `<output>/nonfinite_guard/*.jsonl` (eval: `<ckpt dir>/nonfinite_guard_eval/`).
 
 ## Resume an interrupted run
 

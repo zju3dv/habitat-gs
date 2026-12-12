@@ -14,6 +14,7 @@ CKPT_PATH=""
 NUM_ENVS=1
 VIDEO_DIR=""
 EXTRA_ARGS=()
+NONFINITE_GUARD=0
 
 # ── Parse arguments ──────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -22,6 +23,7 @@ while [[ $# -gt 0 ]]; do
         --ckpt)       CKPT_PATH="$2";    shift 2;;
         --num-envs)   NUM_ENVS="$2";     shift 2;;
         --video-dir)  VIDEO_DIR="$2";    shift 2;;
+        --nonfinite-guard) NONFINITE_GUARD=1; shift;;
         *)            EXTRA_ARGS+=("$1"); shift;;
     esac
 done
@@ -38,6 +40,8 @@ if [[ -z "$CKPT_PATH" ]]; then
     echo "  --ckpt PATH            Path to checkpoint .pth file or directory (required)"
     echo "  --num-envs N           Number of parallel environments (default: 1)"
     echo "  --video-dir DIR        Directory to save evaluation videos (optional)"
+    echo "  --nonfinite-guard      End an episode safely when the reward becomes NaN/inf;"
+    echo "                         events are logged next to the checkpoint (nonfinite_guard_eval/)"
     echo ""
     echo "Extra arguments are forwarded as Hydra overrides."
     exit 1
@@ -73,6 +77,10 @@ echo "  Project root : $PROJECT_ROOT"
 echo "  Checkpoint   : $CKPT_PATH"
 echo "  Num envs     : $NUM_ENVS"
 [[ -n "$VIDEO_DIR" ]] && echo "  Video dir    : $VIDEO_DIR"
+if [[ $NONFINITE_GUARD -eq 1 ]]; then
+    if [[ -d "$CKPT_PATH" ]]; then GUARD_LOG="$CKPT_PATH/nonfinite_guard_eval"; else GUARD_LOG="$(dirname "$CKPT_PATH")/nonfinite_guard_eval"; fi
+    echo "  NaN/inf guard: on (log: $GUARD_LOG)"
+fi
 echo "=========================================="
 echo ""
 
@@ -88,6 +96,12 @@ if [[ -n "$VIDEO_DIR" ]]; then
         "habitat_baselines.video_dir=$VIDEO_DIR"
         "habitat_baselines.eval.video_option=[disk]"
     )
+fi
+
+if [[ $NONFINITE_GUARD -eq 1 ]]; then
+    # see scripts_gs/nonfinite_guard.py
+    OVERRIDES+=("habitat.env_task=GymHabitatEnvNonFiniteGuard")
+    export HABITAT_GS_NONFINITE_LOG_DIR="$GUARD_LOG"
 fi
 
 python -u scripts_gs/run_dynamic_nav.py "${OVERRIDES[@]}" "${EXTRA_ARGS[@]}"
