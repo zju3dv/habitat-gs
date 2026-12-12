@@ -1091,7 +1091,8 @@ bool PathFinder::Impl::initNavQuery() {
   islandMeshData_.clear();
 
   navQuery_.reset(dtAllocNavMeshQuery());
-  dtStatus status = navQuery_->init(navMesh_.get(), 2048);
+  // A* node pool (Detour max 65535); 2048 ran out on fine navmeshes (#16)
+  dtStatus status = navQuery_->init(navMesh_.get(), 65535);
   if (dtStatusFailed(status)) {
     ESP_ERROR() << "Could not init Detour navmesh query";
     return false;
@@ -1597,22 +1598,25 @@ PathFinder::Impl::findPathInternal(const Mn::Vector3& start,
     return Cr::Containers::NullOpt;
   }
 
-  static const int MAX_POLYS = 256;
-  dtPolyRef polys[MAX_POLYS];
+  // 256 overflowed on fine navmeshes (#16)
+  static const int MAX_POLYS = 8192;
+  std::vector<dtPolyRef> polys(MAX_POLYS);
 
   int numPolys = 0;
-  dtStatus status =
-      navQuery_->findPath(startRef, endRef, pathStart.data(), pathEnd.data(),
-                          filter_.get(), polys, &numPolys, MAX_POLYS);
+  dtStatus status = navQuery_->findPath(startRef, endRef, pathStart.data(),
+                                        pathEnd.data(), filter_.get(),
+                                        polys.data(), &numPolys, MAX_POLYS);
   if (status != DT_SUCCESS || numPolys == 0) {
     return Cr::Containers::NullOpt;
   }
 
+  // at most one vertex per portal, plus start and end
+  const int maxPoints = numPolys + 2;
   int numPoints = 0;
-  std::vector<Mn::Vector3> points(MAX_POLYS);
-  status = navQuery_->findStraightPath(start.data(), end.data(), polys,
+  std::vector<Mn::Vector3> points(maxPoints);
+  status = navQuery_->findStraightPath(start.data(), end.data(), polys.data(),
                                        numPolys, points[0].data(), nullptr,
-                                       nullptr, &numPoints, MAX_POLYS);
+                                       nullptr, &numPoints, maxPoints);
   if (status != DT_SUCCESS || numPoints == 0) {
     return Corrade::Containers::NullOpt;
   }
